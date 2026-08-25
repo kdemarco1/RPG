@@ -572,6 +572,8 @@ function gameLoop() {
     drawBlockEffects();
     drawPowerSwipeEffects();
     drawTripleSamuraiEffects();
+    drawPoisonBubbles(player);
+    drawPoisonBubbles(currentEnemy);
     
     for (let i = damagePopUps.length - 1; i >= 0; i--) {
         const popup = damagePopUps[i];
@@ -679,6 +681,47 @@ function getHealthBarCenter(actor) {
         x: actor.x,
         y: actor.y + barTopY + height / 2
     };
+}
+
+function spawnStatusPopup(x, y, text, color) {
+    damagePopUps.push({
+        x: x,
+        y: y - 50,
+        text: text,
+        color: color,
+        alpha: 1.0,
+        velocityY: GAME_CONFIG.popup.velocityY,
+        life: GAME_CONFIG.popup.lifetime
+    });
+}
+
+function drawPoisonBubbles(actor) {
+    if (!actor || !actor.poison || actor.deathComplete) return;
+
+    const spriteHeight = getSpriteHeight(actor);
+    const centerX = actor.x;
+    const baseY = actor.y - spriteHeight * 0.3;
+    const bubbleCount = 8;
+    const t = performance.now() * 0.002;
+
+    ctx.save();
+    for (let i = 0; i < bubbleCount; i++) {
+        const phase = i * 1.1;
+        const riseProgress = ((t + phase) % (Math.PI * 2)) / (Math.PI * 2);
+        const bx = centerX + Math.sin(t * 2 + phase) * 34;
+        const by = baseY - riseProgress * 95;
+        const alpha = Math.sin(riseProgress * Math.PI) * 0.85;
+        const radius = 11 + Math.sin(phase) * 5;
+
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = '#8e44ad';
+        ctx.shadowColor = '#8e44ad';
+        ctx.shadowBlur = 20;
+        ctx.beginPath();
+        ctx.arc(bx, by, radius, 0, Math.PI * 2);
+        ctx.fill();
+    }
+    ctx.restore();
 }
 
 gameLoop();

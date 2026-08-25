@@ -4,7 +4,7 @@
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const enemy_attack_delay = 1000;
 const next_foe_delay= 1800;
-let text_delay_multiplier = 35;
+let text_delay_multiplier = 45;
 const max_text_delay = 4000;
 const boss_interval = 3;
 let bossesDefeated = 0;
@@ -176,15 +176,21 @@ const classSpecialMoves = {
         return Math.max(3, 5 - Math.floor((user.specialLevel - 1) / 2));
     },
     previewStats(user) {
-        const base = user.attackRange[0];
-        const dmg = base * 3;
-        const cd = this.getCooldown(user);
-        const nextCd = this.getCooldown({ specialLevel: user.specialLevel + 1 });
-        return {
-            damageText: `${dmg} damage (fixed)`,
-            cooldownText: cd !== nextCd ? `Cooldown: ${cd} → ${nextCd} turns` : `Cooldown: ${nextCd} turns`
-        };
-    },
+    const base = user.attackRange[0];
+    const rankBonus = (user.specialLevel - 1) * 0.5;
+    const nextRankBonus = user.specialLevel * 0.5;
+    const dmg = Math.round(base * (3 + rankBonus));
+    const nextDmg = Math.round(base * (3 + nextRankBonus));
+    const cd = this.getCooldown(user);
+    const nextCd = this.getCooldown({ specialLevel: user.specialLevel + 1 });
+    const cooldownText = cd !== nextCd
+        ? `Cooldown: ${cd} → ${nextCd} turns`
+        : `Cooldown: ${nextCd} turns`;
+    return {
+        damageText: `${dmg} → ${nextDmg} damage`,
+        cooldownText
+    };
+},
     async execute(user, target) {
     const attackConfig = window.animConfig?.[user.charClass]?.attacking;
     const swingDuration = attackConfig ? attackConfig.frames * attackConfig.speed : 60;
@@ -298,6 +304,9 @@ class Character {
             await writeSlowly(`${this.name}'s defense increased!`);
         } else if (choice === 'heal') {
             this.health = this.maxHealth;
+            if (this.poison) {
+                await this.tickPoison(true);
+            }
             await writeSlowly(`${this.name} was fully healed!`);
         } else if (choice === 'special') {
             this.specialLevel++;
@@ -365,10 +374,11 @@ class Character {
     }
 
     // Gorgon
-    if (behavior?.poisonChance && target.health > 0 && Math.random() < behavior.poisonChance) {
-        const poisonDamage = Math.max(2, Math.round(currentDamage * 0.3));
-        target.poison = { turnsLeft: 3, damagePerTurn: poisonDamage };
-        await writeSlowly(`${target.name} has been poisoned!`);
+    if (behavior?.poisonChance && target.health > 0 && !blockedByDefense && Math.random() < behavior.poisonChance) {
+    const poisonDamage = Math.max(2, Math.round(currentDamage * 0.3));
+    target.poison = { turnsLeft: 3, damagePerTurn: poisonDamage };
+    spawnStatusPopup(target.baseX, target.baseY, '☠️ Poisoned!', '#8e44ad');
+    await writeSlowly(`${target.name} has been poisoned for 3 turns!`);
     }
 
     // Werewolf
@@ -414,14 +424,23 @@ class Character {
     await writeSlowly(`${this.name}'s health is now ${this.health}`);
 }
 
-    async tickPoison() {
-        if (!this.poison || this.poison.turnsLeft <= 0) return;
-        const dmg = this.poison.damagePerTurn;
-        await writeSlowly(`${this.name} suffers ${dmg} poison damage!`);
-        await this.takeDamage(dmg);
-        this.poison.turnsLeft--;
-        if (this.poison.turnsLeft <= 0) {
-                this.poison = null;
+    async tickPoison(cure = false) {
+    if (!this.poison) return;
+
+    if (cure) {
+        this.poison = null;
+        spawnStatusPopup(this.baseX, this.baseY, '✨ Cured!', '#2ecc71');
+        await writeSlowly(`${this.name}'s poison was cured!`);
+        return;
+        }
+
+    const dmg = this.poison.damagePerTurn;
+    const turnsAfter = this.poison.turnsLeft - 1;
+    await writeSlowly(`${this.name} suffers ${dmg} poison damage! (${turnsAfter} turn${turnsAfter === 1 ? '' : 's'} left)`);
+    await this.takeDamage(dmg);
+    this.poison.turnsLeft = turnsAfter;
+    if (this.poison.turnsLeft <= 0) {
+        this.poison = null;
         }
     }
 }
@@ -659,10 +678,10 @@ async function handlePlayerDefeat() {
     defeatScreen.style.display = 'block';
 }
 
-async function enemyTurn(){
+async function enemyTurn(curePoison = false){
     await sleep(enemy_attack_delay);
 
-    await player.tickPoison();
+    await player.tickPoison(curePoison);
     if (player.health <= 0) {
         await handlePlayerDefeat();
         return;
@@ -825,7 +844,7 @@ healButton.addEventListener('click', async () => {
         
         await writeSlowly(`${player.name} used a healing potion and restored ${healingAmount} health!`)
         updateBattleUI();
-        await enemyTurn();
+        await enemyTurn(Boolean(player.poison)); // if the player is poisoned, they take poison damage at the start of their heal turn
         if (player.health > 0) {
             toggleButtons(false);
         }
